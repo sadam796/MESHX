@@ -186,7 +186,6 @@ internal fun MESHXChatHomeScreen(
                             unselectedTextColor = Color(0xFF637781)
                         )
                     )
-                    )
                 }
             }
         } else {
