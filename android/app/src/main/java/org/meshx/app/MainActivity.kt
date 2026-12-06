@@ -625,7 +625,14 @@ private fun MeshxHome() {
             }
         }
     }
-    var identity by remember { mutableStateOf<MeshxIdentity?>(null) }
+    // Restore the already-created account synchronously on every app launch.
+    // Never show the create-account flow again when an encrypted recovery record exists.
+    val startupIdentityRestore = remember {
+        runCatching {
+            if (recoveryVault.exists()) loadOrCreateIdentity(prefs) else null
+        }
+    }
+    var identity by remember { mutableStateOf(startupIdentityRestore.getOrNull()) }
     var importText by remember { mutableStateOf("") }
     var contactPublicKeys by remember {
         mutableStateOf(prefs.getStringSet("contact_public_keys", emptySet())?.toSet() ?: emptySet())
@@ -647,7 +654,7 @@ private fun MeshxHome() {
     }
     var pendingTransportRotation by remember { mutableStateOf<PendingContactTransportRotation?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf(startupIdentityRestore.exceptionOrNull()?.localizedMessage) }
     var selectedChat by remember { mutableStateOf<String?>(null) }
     var showAdvancedChatSetup by remember { mutableStateOf(false) }
     var messageDraft by remember { mutableStateOf("") }
@@ -855,19 +862,32 @@ private fun MeshxHome() {
                 if (identity == null) {
                     Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("MESHX", style = MaterialTheme.typography.displaySmall)
-                        Text("Your private identity. Your control.", style = MaterialTheme.typography.titleMedium)
-                        Text("No phone number. No email. Recover your account with your 24-word phrase.", style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = { showRecoverySetup = true }, modifier = Modifier.fillMaxWidth()) { Text("Create New Account") }
-                        OutlinedButton(onClick = { showRecoverySetup = true }, modifier = Modifier.fillMaxWidth()) { Text("Import Existing Account") }
-                        Text("Your recovery phrase stays on this device. Never share it with anyone.", style = MaterialTheme.typography.bodySmall)
+                        if (recoveryVault.exists()) {
+                            Text("Saved MESHX account found", style = MaterialTheme.typography.titleMedium)
+                            Text("Your existing account was not replaced. Unlock/restore failed; do not create a new account or clear app data.", style = MaterialTheme.typography.bodyMedium)
+                            Text(error ?: "Saved recovery identity could not be unlocked.", color = MaterialTheme.colorScheme.error)
+                            OutlinedButton(onClick = {
+                                try {
+                                    identity = loadOrCreateIdentity(prefs)
+                                    error = null
+                                } catch (e: Exception) {
+                                    error = e.localizedMessage ?: "Saved account could not be loaded."
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Retry account recovery") }
+                        } else {
+                            Text("Your private identity. Your control.", style = MaterialTheme.typography.titleMedium)
+                            Text("No phone number. No email. Recover your account with your 24-word phrase.", style = MaterialTheme.typography.bodyMedium)
+                            Button(onClick = { showRecoverySetup = true; recoveryEntryMode = "choose" }, modifier = Modifier.fillMaxWidth()) { Text("Create New Account") }
+                            OutlinedButton(onClick = { showRecoverySetup = true; recoveryEntryMode = "restore" }, modifier = Modifier.fillMaxWidth()) { Text("Import Existing Account") }
+                            Text("Your recovery phrase stays on this device. Never share it with anyone.", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                    if (showRecoverySetup) {
+                    if (showRecoverySetup && !recoveryVault.exists()) {
                         RecoverySetupDialog(onDismiss = { showRecoverySetup = false }, initialMode = recoveryEntryMode, onRecoverySaved = {
                             try { identity = loadOrCreateIdentity(prefs); error = null }
                             catch (e: Exception) { error = e.localizedMessage ?: "Account activation failed." }
                         })
                     }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 } else {
                 MESHXChatHomeScreen(
                     contacts = contacts,
